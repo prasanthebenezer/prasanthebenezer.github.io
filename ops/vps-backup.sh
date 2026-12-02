@@ -1,8 +1,7 @@
 #!/bin/bash
 # Back up everything on the VPS that a rebuild needs but git doesn't hold:
-# secrets, TLS certs, VPN keys, n8n data, uploader links/files, training
-# system records/videos, and the
-# n8n/ollama compose files. Restore steps are in REINSTALL.md.
+# secrets, TLS certs, VPN keys, n8n data, uploader links/files, the Notiq
+# database, and the n8n/ollama compose files. Restore steps are in REINSTALL.md.
 #
 # Runtime: /usr/local/bin/vps-backup -> this file (symlink).
 #
@@ -37,8 +36,6 @@ HOST_PATHS=(
   /root/n8n
   /root/ollama/docker-compose.yml
   /root/.ssh/authorized_keys
-  /root/onboarding-training-system/.env
-  /root/onboarding-training-system/docker-compose.override.yml
   /root/ClaudeAgent/.env
   /root/notiq/.env
   /etc/claude-bridge.env
@@ -50,7 +47,6 @@ HOST_PATHS=(
 declare -A VOLUMES=(
   [wg-easy_etc_wireguard]=wg-easy
   [n8n_n8n-data]=n8n-n8n-1
-  [onboarding-training-system_media]=onboarding-training-system-app-1
   [claudeagent_agent-data]=claudeagent-app-1
 )
 
@@ -75,15 +71,6 @@ for vol in "${!VOLUMES[@]}"; do
     tar czf "/out/$vol.tgz" -C /data .
   echo "volume  $vol"
 done
-
-# Training records (ISO audit evidence): a consistent pg_dump, no pause needed.
-TRAINING_DB=onboarding-training-system-db-1
-if docker ps -q --filter "name=^$TRAINING_DB$" --filter status=running | grep -q .; then
-  docker exec "$TRAINING_DB" pg_dump -U training training | gzip > "$WORK/training-db.sql.gz"
-  echo "db      training (postgres)"
-else
-  echo "missing $TRAINING_DB (training DB skipped)"
-fi
 
 # Notiq notes, tasks and sign-in data: a consistent pg_dump, no pause needed.
 NOTIQ_DB=notiq-db-1
@@ -112,13 +99,13 @@ Restore steps: REINSTALL.md in github.com/prasanthebenezer/prasanthebenezer.gith
 
 host-files.tgz       extract at / on the new VPS:  tar xzf host-files.tgz -C /
 volumes/<name>.tgz   one per Docker volume, extract into that volume (see REINSTALL.md)
-training-db.sql.gz   onboarding-training-system Postgres dump:
-                     gunzip -c training-db.sql.gz | docker compose exec -T db psql -U training training
+notiq-db.sql.gz      Notiq Postgres dump (run in /root/notiq):
+                     gunzip -c notiq-db.sql.gz | docker compose exec -T db psql -U notiq notiq
 EOF
 
 mkdir -p "$OUT_DIR"
 chgrp 10001 "$OUT_DIR" && chmod 750 "$OUT_DIR"   # 10001 = the uploader container's user
-tar czf "$OUT" -C "$WORK" README.txt host-files.tgz volumes $( [[ -f $WORK/training-db.sql.gz ]] && echo training-db.sql.gz )
+tar czf "$OUT" -C "$WORK" README.txt host-files.tgz volumes $( [[ -f $WORK/notiq-db.sql.gz ]] && echo notiq-db.sql.gz )
 chgrp 10001 "$OUT" && chmod 640 "$OUT"
 
 # Only now that the new backup is complete, remove all but the newest $KEEP.

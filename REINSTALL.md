@@ -212,7 +212,7 @@ Everything can be rebuilt, but secrets have to be entered again and data is lost
 
 ```
 certbot certonly --standalone --cert-name prasanthebenezer.com-0001 -d prasanthebenezer.com -d www.prasanthebenezer.com
-for d in n8n webui files training tts trade chrome agent; do certbot certonly --standalone -d $d.prasanthebenezer.com; done
+for d in n8n webui files tts trade chrome agent; do certbot certonly --standalone -d $d.prasanthebenezer.com; done
 ```
 
 After step 7's edge proxy is up, run this for each certificate (`prasanthebenezer.com-0001`, then each `<sub>.prasanthebenezer.com`):

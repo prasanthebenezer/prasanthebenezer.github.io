@@ -21,7 +21,6 @@ HOSTS=(
   n8n.prasanthebenezer.com
   webui.prasanthebenezer.com
   files.prasanthebenezer.com
-  training.prasanthebenezer.com
   tts.prasanthebenezer.com
   trade.prasanthebenezer.com
   chrome.prasanthebenezer.com
