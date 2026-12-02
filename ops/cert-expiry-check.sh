@@ -23,7 +23,6 @@ HOSTS=(
   files.prasanthebenezer.com
   tts.prasanthebenezer.com
   trade.prasanthebenezer.com
-  chrome.prasanthebenezer.com
   agent.prasanthebenezer.com
   notiq.prasanthebenezer.com
 )
