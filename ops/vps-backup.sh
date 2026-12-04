@@ -1,6 +1,6 @@
 #!/bin/bash
 # Back up everything on the VPS that a rebuild needs but git doesn't hold:
-# secrets, TLS certs, VPN keys, n8n data, uploader links/files, the Notiq
+# secrets, TLS certs, n8n data, uploader links/files, the Notiq
 # database, and the n8n/ollama compose files. Restore steps are in REINSTALL.md.
 #
 # Runtime: /usr/local/bin/vps-backup -> this file (symlink).
@@ -45,7 +45,6 @@ HOST_PATHS=(
 
 # Docker volume -> container that writes to it.
 declare -A VOLUMES=(
-  [wg-easy_etc_wireguard]=wg-easy
   [n8n_n8n-data]=n8n-n8n-1
   [claudeagent_agent-data]=claudeagent-app-1
 )

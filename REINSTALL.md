@@ -1,14 +1,13 @@
 # Rebuilding the VPS from scratch
 
-How to bring back everything that runs on the VPS: the portfolio and contact form, n8n, Ollama with Open WebUI, the file uploader, and the WireGuard VPN. The setup lives in three GitHub repos; secrets and data live in a backup file made by `vps-backup`.
+How to bring back everything that runs on the VPS: the portfolio and contact form, n8n, Ollama with Open WebUI, and the file uploader. The setup lives in two GitHub repos; secrets and data live in a backup file made by `vps-backup`.
 
 | What | Where it comes from |
 |---|---|
 | Portfolio, contact form, cert monitor, ops scripts | repo `prasanthebenezer.github.io` (public) |
 | Edge proxy (nginx on 80/443 for every site) | `/root/edge-proxy`, restored from the backup file |
 | File uploader at `files.` | repo `vps-uploader` (private) |
-| WireGuard VPN | repo `wg-easy` (private) |
-| Secrets, TLS certs, VPN keys, n8n data, uploaded files, uploader share links, n8n and Ollama compose files, `/root/edge-proxy` | backup file `vps-backup-<date>.tgz` |
+| Secrets, TLS certs, n8n data, uploaded files, uploader share links, n8n and Ollama compose files, `/root/edge-proxy` | backup file `vps-backup-<date>.tgz` |
 | Ollama models, Open WebUI chats, ClamAV signatures, Docker images | not backed up; downloaded again (models: step 7) |
 
 ---
@@ -17,7 +16,7 @@ How to bring back everything that runs on the VPS: the portfolio and contact for
 
 A backup runs automatically **every day at about 02:30 UTC** (systemd timer `vps-backup.timer`). Each run writes `/root/backups/vps-backup-<date>.tgz` (under 1 MB at present) and then deletes older ones, so the newest 3 stay on the VPS. If a run fails, an alert goes to the cert monitor's ntfy topic.
 
-To make one right away, for example after adding a VPN device, run `vps-backup` on the VPS. It prints the command to download that file.
+To make one right away, for example after an important change, run `vps-backup` on the VPS. It prints the command to download that file.
 
 ### Download backups to your PC
 
@@ -50,9 +49,9 @@ To drag and drop instead, connect with WinSCP using the same SSH key and open `/
 
 The newest backup is enough for a rebuild. The older ones are only useful to get something back as it was a few days earlier.
 
-Keep the file somewhere private, such as a password manager attachment or an encrypted drive. It contains the Gmail app password, reCAPTCHA secret, TLS and VPN private keys, and n8n credentials. Never commit it or upload it into the `files.` uploader's Uploads folder (that would also put it inside the next backup).
+Keep the file somewhere private, such as a password manager attachment or an encrypted drive. It contains the Gmail app password, reCAPTCHA secret, TLS private keys, and n8n credentials. Never commit it or upload it into the `files.` uploader's Uploads folder (that would also put it inside the next backup).
 
-A backup that stays on the VPS is lost along with the VPS, so download the latest one regularly, and always after anything important changes: a new VPN device, new n8n workflows, a password change, or uploads you want kept.
+A backup that stays on the VPS is lost along with the VPS, so download the latest one regularly, and always after anything important changes: new n8n workflows, a password change, or uploads you want kept.
 
 ---
 
@@ -64,7 +63,7 @@ Commands run as root on the new VPS unless they say otherwise. Fresh Ubuntu 24.0
 
 At the domain registrar, point these A records at the new IP: `@`, `www`, `n8n`, `webui`, `files`. Wait until `dig +short files.prasanthebenezer.com` shows the new IP.
 
-If the IP changed, every `187.77.170.101` in these instructions and in the `wg-easy` README becomes the new IP.
+If the IP changed, every `187.77.170.101` in these instructions becomes the new IP.
 
 ### 2. Install the tools
 
@@ -81,13 +80,12 @@ gh auth login                       # needed for the two private repos
 ufw allow 22/tcp comment 'SSH'
 ufw allow 80/tcp comment 'HTTP'
 ufw allow 443/tcp comment 'HTTPS'
-ufw allow 51820/udp comment 'WireGuard (wg-easy)'
 ufw enable
 ```
 
 Turn off SSH password logins as before: set `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/` and run `systemctl reload ssh`, after checking that key login works.
 
-### 4. Clone the three repos
+### 4. Clone the two repos
 
 They must sit in `/root`, because symlinks and compose files use these paths.
 
@@ -95,7 +93,6 @@ They must sit in `/root`, because symlinks and compose files use these paths.
 cd /root
 gh repo clone prasanthebenezer/prasanthebenezer.github.io
 gh repo clone prasanthebenezer/vps-uploader
-gh repo clone prasanthebenezer/wg-easy
 ```
 
 ### 5. Restore the backup
@@ -162,11 +159,6 @@ docker exec ollama ollama pull nomic-embed-text
 
 # 4. File uploader (the ClamAV scanner needs a few minutes to load signatures)
 cd /root/vps-uploader && docker compose up -d --build
-
-# 5. WireGuard VPN, with its keys restored into the volume first
-cd /root/wg-easy && docker compose create
-docker run --rm -v wg-easy_etc_wireguard:/data -v /root/restore/volumes:/b alpine tar xzf /b/wg-easy_etc_wireguard.tgz -C /data
-docker compose up -d
 ```
 
 Open WebUI starts empty. Create its admin account again at https://webui.prasanthebenezer.com.
@@ -194,7 +186,6 @@ The restored `.env` already lists `docker-compose.connectors.yml` in `COMPOSE_FI
 | https://webui.prasanthebenezer.com | answers a prompt |
 | https://agent.prasanthebenezer.com | log in; old chats are there; Claude Code mode shows "Connected" |
 | https://files.prasanthebenezer.com | same password as before; files and share links are there |
-| VPN on a phone | connects; https://whatismyipaddress.com shows the VPS IP |
 | `systemctl start cert-expiry-check.service && journalctl -u cert-expiry-check -n 20` | all five hosts OK |
 | `certbot renew --dry-run` | all renewals succeed |
 
@@ -204,7 +195,7 @@ Then clean up: `rm -rf /root/restore /root/vps-backup-*.tgz`, and run `vps-backu
 
 ## Without a backup
 
-Everything can be rebuilt, but secrets have to be entered again and data is lost: n8n workflows and credentials, VPN devices, uploader share links and uploaded files.
+Everything can be rebuilt, but secrets have to be entered again and data is lost: n8n workflows and credentials, uploader share links and uploaded files.
 
 **Edge proxy.** `/root/edge-proxy` only exists in the backup. Without one, recreate it from the description in this repo's `CLAUDE.md` (Docker Compose section): a stock `nginx` container with one site file per hostname.
 
@@ -246,5 +237,3 @@ uploader-set-password            # after step 7 has built the uploader image
 ```
 
 **n8n and Ollama.** `/root/n8n` and `/root/ollama` aren't in git. Reinstall n8n with the installer from https://get.n8n.io into `/root/n8n`. Then add the localhost-only port, `N8N_HOST`/`WEBHOOK_URL` and the `portfolio` network to its `compose.yml`, as `ops/n8n-upgrade.sh --check` expects. Recreate `/root/ollama/docker-compose.yml` from the description in `CLAUDE.md`.
-
-**VPN.** In step 7, skip the `docker compose create` and restore lines for wg-easy, run `docker compose up -d`, then follow *First-time setup* in the `wg-easy` README and re-add each device.
