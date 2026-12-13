@@ -39,6 +39,7 @@ HOST_PATHS=(
   /root/ClaudeAgent/.env
   /root/notiq/.env
   /etc/claude-bridge.env
+  /srv/agent-shared          # ClaudeAgent: project folders shared by Claude Code and Codex
   # /etc/claudeagent (ClaudeAgent's connector.key) is left out on purpose: without it the
   # connector tokens in claudeagent_agent-data are unreadable ciphertext. See REINSTALL.md.
 )
