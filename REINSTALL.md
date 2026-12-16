@@ -7,7 +7,7 @@ How to bring back everything that runs on the VPS: the portfolio and contact for
 | Portfolio, contact form, cert monitor, ops scripts | repo `prasanthebenezer.github.io` (public) |
 | Edge proxy (nginx on 80/443 for every site) | `/root/edge-proxy`, restored from the backup file; also repo `edge-proxy` (private) |
 | ClaudeAgent, Notiq, Kite console | repos `ClaudeAgent`, `notiq`, `kite-console` |
-| Kite console's database and keys | **not in the backup file**: `/var/backups/kite-console/` on the VPS, keys entered again (step 7) |
+| Kite console's database and keys | left out of the backup on purpose: only the app is rebuilt, with an empty database and the keys entered again (step 7) |
 | VoiceStudio | public repo `debpalash/VoiceStudio` and the compose file in step 7; its data isn't backed up |
 | File uploader at `files.`, and its MCP server for AI apps at `files.`/mcp | repo `vps-uploader` (private) |
 | Secrets, TLS certs, n8n data, uploaded files, uploader share links, n8n and Ollama compose files, `/root/edge-proxy` | backup file `vps-backup-<date>.tgz` |
@@ -197,7 +197,7 @@ gunzip -c /root/restore/notiq-db.sql.gz | docker compose exec -T db psql -q -v O
 docker compose up -d --build
 ```
 
-**Kite console** (https://trade.prasanthebenezer.com). **Nothing of it is in `vps-backup`.** Before the old VPS goes, copy the newest `/var/backups/kite-console/console-*.db.gz` somewhere safe; without it the order history, audit log and settings are lost. The keys are entered again: have the Kite API key and secret and the Telegram bot token ready.
+**Kite console** (https://trade.prasanthebenezer.com). Only the app is rebuilt: its data is left out of `vps-backup` on purpose, so it starts with an empty database. The keys are entered again: have the Kite API key and secret and the Telegram bot token ready.
 
 ```
 gh repo clone prasanthebenezer/kite-console /root/kite-console && cd /root/kite-console
@@ -215,7 +215,6 @@ sed -i "s/^SESSION_SECRET=.*/SESSION_SECRET=$(openssl rand -hex 32)/" .env
 ./scripts/setup-claude-bridge.sh       # then `claude setup-token` and `./scripts/setup-claude-bridge.sh token`
 docker compose up -d --build
 ./scripts/setup-telegram.sh            # optional
-./scripts/restore-db.sh <console-....db.gz>
 ```
 
 Then install the login ban, log rotation and nightly backup:
