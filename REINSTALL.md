@@ -1,11 +1,14 @@
 # Rebuilding the VPS from scratch
 
-How to bring back everything that runs on the VPS: the portfolio and contact form, n8n, Ollama with Open WebUI, and the file uploader. The setup lives in two GitHub repos; secrets and data live in a backup file made by `vps-backup`.
+How to bring back everything that runs on the VPS: the portfolio and contact form, n8n, Ollama with Open WebUI, the file uploader, ClaudeAgent, Notiq, the Kite console and VoiceStudio. The setup lives in GitHub repos; secrets and data live in a backup file made by `vps-backup` (except Kite's and VoiceStudio's: see step 7).
 
 | What | Where it comes from |
 |---|---|
 | Portfolio, contact form, cert monitor, ops scripts | repo `prasanthebenezer.github.io` (public) |
-| Edge proxy (nginx on 80/443 for every site) | `/root/edge-proxy`, restored from the backup file |
+| Edge proxy (nginx on 80/443 for every site) | `/root/edge-proxy`, restored from the backup file; also repo `edge-proxy` (private) |
+| ClaudeAgent, Notiq, Kite console | repos `ClaudeAgent`, `notiq`, `kite-console` |
+| Kite console's database and keys | **not in the backup file**: `/var/backups/kite-console/` on the VPS, keys entered again (step 7) |
+| VoiceStudio | public repo `debpalash/VoiceStudio` and the compose file in step 7; its data isn't backed up |
 | File uploader at `files.`, and its MCP server for AI apps at `files.`/mcp | repo `vps-uploader` (private) |
 | Secrets, TLS certs, n8n data, uploaded files, uploader share links, n8n and Ollama compose files, `/root/edge-proxy` | backup file `vps-backup-<date>.tgz` |
 | Ollama models, Open WebUI chats, ClamAV signatures, Docker images | not backed up; downloaded again (models: step 7) |
@@ -72,7 +75,7 @@ If the IP changed, every `187.77.170.101` in these instructions becomes the new 
 apt update && apt upgrade -y
 curl -fsSL https://get.docker.com | sh
 apt install -y git gh certbot ufw
-gh auth login                       # needed for the two private repos
+gh auth login && gh auth setup-git   # needed for the private repos
 ```
 
 ### 3. Firewall
@@ -171,8 +174,10 @@ Open WebUI starts empty. Create its admin account again at https://webui.prasant
 **ClaudeAgent** (https://agent.prasanthebenezer.com). `.env` comes back from the backup. Set up the Claude Code bridge first (user `claude`, group `claudebridge`, `/opt/claude-bridge`, `/etc/claude-bridge.env` also from the backup): follow "Claude Code mode" in its README, then sign the `claude` user in again (`sudo -iu claude claude`, `/login`). Group ids can change on a new VPS, so update `BRIDGE_GID` in `.env` before starting:
 
 ```
-gh repo clone prasanthebenezer/ClaudeAgent /root/ClaudeAgent
-cd /root/ClaudeAgent && sed -i "s/^BRIDGE_GID=.*/BRIDGE_GID=$(getent group claudebridge | cut -d: -f3)/" .env
+cd /root/ClaudeAgent      # exists already, holding .env, so a plain clone would refuse
+git init -q -b main && git remote add origin https://github.com/prasanthebenezer/ClaudeAgent.git
+git pull origin main && git branch -u origin/main
+sed -i "s/^BRIDGE_GID=.*/BRIDGE_GID=$(getent group claudebridge | cut -d: -f3)/" .env
 docker compose create
 docker run --rm -v claudeagent_agent-data:/data -v /root/restore/volumes:/b alpine tar xzf /b/claudeagent_agent-data.tgz -C /data
 sudo ./set-secrets.sh connector-key   # new connector key; the old one is deliberately not in the backup
@@ -180,6 +185,103 @@ docker compose up -d --build
 ```
 
 The restored `.env` already lists `docker-compose.connectors.yml` in `COMPOSE_FILE`, so the app needs `/etc/claudeagent/connector.key` to exist before it starts (the line above creates it; the key is never printed). Connector tokens in the restored database were encrypted with the old key, so open 🔌 Connectors and sign in to each connector again (or paste its token again). Copy `bridge/claude_bridge.py` to `/opt/claude-bridge/` as the README describes, or Claude Code chats run without connectors.
+
+**Notiq** (https://notiq.prasanthebenezer.com). `.env` and the database dump come from the backup. Load the dump into an empty database before the app starts for the first time:
+
+```
+cd /root/notiq      # exists already, holding .env, so a plain clone would refuse
+git init -q -b main && git remote add origin https://github.com/prasanthebenezer/notiq.git
+git pull origin main && git branch -u origin/main
+docker compose up -d --wait db
+gunzip -c /root/restore/notiq-db.sql.gz | docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -U notiq notiq
+docker compose up -d --build
+```
+
+**Kite console** (https://trade.prasanthebenezer.com). **Nothing of it is in `vps-backup`.** Before the old VPS goes, copy the newest `/var/backups/kite-console/console-*.db.gz` somewhere safe; without it the order history, audit log and settings are lost. The keys are entered again: have the Kite API key and secret and the Telegram bot token ready.
+
+```
+gh repo clone prasanthebenezer/kite-console /root/kite-console && cd /root/kite-console
+apt install -y fail2ban
+install -d -m 700 -o 10010 -g 10010 /var/lib/kite-console
+install -d -m 750 -o 10010 -g adm /var/log/kite-console
+install -m 600 .env.example .env
+sed -i "s/^SESSION_SECRET=.*/SESSION_SECRET=$(openssl rand -hex 32)/" .env
+./scripts/setup-signals-inbox.sh       # first: it sets KITEREAD_GID, which the compose file needs
+./scripts/setup-auth.sh                # console password and authenticator code
+./scripts/set-kite-keys.sh             # Kite API key and secret
+./scripts/set-agents-token.sh          # starts the research container too
+./scripts/setup-readonly-token.sh      # then, for the Claude tab (needs Claude Code installed):
+./scripts/setup-claude-readonly.sh analyst
+./scripts/setup-claude-bridge.sh       # then `claude setup-token` and `./scripts/setup-claude-bridge.sh token`
+docker compose up -d --build
+./scripts/setup-telegram.sh            # optional
+./scripts/restore-db.sh <console-....db.gz>
+```
+
+Then install the login ban, log rotation and nightly backup:
+
+```
+cp deploy/fail2ban/filter.d/* /etc/fail2ban/filter.d/ && cp deploy/fail2ban/jail.d/* /etc/fail2ban/jail.d/ && systemctl restart fail2ban
+install -m 644 deploy/logrotate/kite-console /etc/logrotate.d/
+cp deploy/systemd/kite-console-backup.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now kite-console-backup.timer
+```
+
+If the IP address changed, change the whitelisted IP on developers.kite.trade as well, or Kite refuses orders.
+
+**VoiceStudio** (https://tts.prasanthebenezer.com). Not backed up, by choice: voices and generated audio are lost, and the models download again (the image alone is about 17 GB). The compose file isn't in its repo, so it is kept here:
+
+```
+gh repo clone debpalash/VoiceStudio /root/voicestudio && cd /root/voicestudio
+echo docker-compose.yml >> .git/info/exclude
+(umask 077; echo "OMNIVOICE_API_KEY=$(openssl rand -hex 32)" > .env)   # a new key: update whatever uses the old one
+docker network inspect edge --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'   # use this for FORWARDED_ALLOW_IPS
+```
+
+Save this as `/root/voicestudio/docker-compose.yml`, then run `docker compose up -d`:
+
+```yaml
+# Local deployment for this VPS (untracked; listed in .git/info/exclude).
+# Served at https://tts.prasanthebenezer.com via the edge proxy (/root/edge-proxy)
+# (prasanthebenezer.com/tts redirects there). No published host port.
+# Update: docker compose pull && docker compose up -d
+services:
+  voicestudio:
+    image: ghcr.io/debpalash/voicestudio:stable
+    container_name: voicestudio
+    restart: unless-stopped
+    env_file: .env            # OMNIVOICE_API_KEY (chmod 600)
+    environment:
+      - HF_HOME=/app/omnivoice_data/huggingface
+      - OMNIVOICE_DATA_DIR=/app/omnivoice_data
+      - PYTHONPATH=/app/backend
+      - PYTHONUNBUFFERED=1
+      - OMNIVOICE_SERVER_MODE=1
+      - OMNIVOICE_ANALYTICS_DISABLED=1
+      - OMNIVOICE_ALLOWED_HOSTS=tts.prasanthebenezer.com
+      - OMNIVOICE_ALLOWED_ORIGINS=https://tts.prasanthebenezer.com
+      - FORWARDED_ALLOW_IPS=172.27.0.0/16   # trust X-Forwarded-* from the edge proxy: the "edge" network's subnet
+    volumes:
+      - voicestudio-data:/app/omnivoice_data
+    mem_limit: 8g             # keep headroom for n8n / Open WebUI / Ollama
+    cpus: 3
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:3900/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    networks:
+      portfolio:
+        aliases: [tts]
+
+volumes:
+  voicestudio-data:
+
+networks:
+  portfolio:
+    name: edge
+    external: true
+```
 
 ### 8. Check everything
 
@@ -190,6 +292,9 @@ The restored `.env` already lists `docker-compose.connectors.yml` in `COMPOSE_FI
 | https://n8n.prasanthebenezer.com | your workflows are there |
 | https://webui.prasanthebenezer.com | answers a prompt |
 | https://agent.prasanthebenezer.com | log in; old chats are there; Claude Code mode shows "Connected" |
+| https://notiq.prasanthebenezer.com | same sign-in as before; your notes are there |
+| https://trade.prasanthebenezer.com | sign in with the new password and code, then **Log in to Kite** |
+| https://tts.prasanthebenezer.com | page loads |
 | https://files.prasanthebenezer.com | same password as before; files and share links are there |
 | `curl -s -o /dev/null -w '%{http_code}' https://files.prasanthebenezer.com/mcp` | `401` (it asks for a sign-in); then connect Claude and other AI apps again |
 | `systemctl start cert-expiry-check.service && journalctl -u cert-expiry-check -n 20` | every host in its `HOSTS` list OK |
@@ -201,9 +306,9 @@ Then clean up: `rm -rf /root/restore /root/vps-backup-*.tgz`, and run `vps-backu
 
 ## Without a backup
 
-Everything can be rebuilt, but secrets have to be entered again and data is lost: n8n workflows and credentials, uploader share links and uploaded files.
+Everything can be rebuilt, but secrets have to be entered again and data is lost: n8n workflows and credentials, uploader share links and uploaded files, Notiq's database and ClaudeAgent's chats.
 
-**Edge proxy.** `/root/edge-proxy` only exists in the backup. Without one, recreate it from the description in this repo's `CLAUDE.md` (Docker Compose section): a stock `nginx` container with one site file per hostname.
+**Edge proxy.** Clone it instead of restoring it: `gh repo clone prasanthebenezer/edge-proxy /root/edge-proxy`.
 
 **TLS certificates.** nginx won't start without them, so issue them before step 7 while port 80 is free, then switch renewals to the webroot method that the edge proxy serves:
 

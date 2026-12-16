@@ -49,7 +49,7 @@ docker compose up -d --build portfolio
 docker compose logs -f portfolio
 ```
 
-### Edge proxy (`/root/edge-proxy`, separate stack, not in this repo)
+### Edge proxy (`/root/edge-proxy`, separate stack, private repo `prasanthebenezer/edge-proxy`)
 
 The only container publishing 80/443 is `edge-proxy` (stock `nginx:1.31-alpine`, `/root/edge-proxy/docker-compose.yml`; see its `README.md`). It terminates TLS for every hostname and forwards to apps on the shared external Docker network `edge` (created once with `docker network create edge`). Each app stack declares `networks: portfolio: {name: edge, external: true}` (the key is still called `portfolio` in their compose files) with an alias, and publishes no public port:
 
