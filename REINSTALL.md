@@ -6,15 +6,16 @@ How to bring back everything that runs on the VPS: the portfolio and contact for
 |---|---|
 | Portfolio, contact form, cert monitor, ops scripts | repo `prasanthebenezer.github.io` (public) |
 | Edge proxy (nginx on 80/443 for every site) | `/root/edge-proxy`, restored from the backup file |
-| File uploader at `files.` | repo `vps-uploader` (private) |
+| File uploader at `files.`, and its MCP server for AI apps at `files.`/mcp | repo `vps-uploader` (private) |
 | Secrets, TLS certs, n8n data, uploaded files, uploader share links, n8n and Ollama compose files, `/root/edge-proxy` | backup file `vps-backup-<date>.tgz` |
 | Ollama models, Open WebUI chats, ClamAV signatures, Docker images | not backed up; downloaded again (models: step 7) |
+| AI apps connected to the files MCP server | not backed up; connect them again |
 
 ---
 
 ## Before you need it: make a backup
 
-A backup runs automatically **every day at about 02:30 UTC** (systemd timer `vps-backup.timer`). Each run writes `/root/backups/vps-backup-<date>.tgz` (under 1 MB at present) and then deletes older ones, so the newest 3 stay on the VPS. If a run fails, an alert goes to the cert monitor's ntfy topic.
+A backup runs automatically **every day at about 02:30 UTC** (systemd timer `vps-backup.timer`). Each run writes `/root/backups/vps-backup-<date>.tgz` (its size is mostly the files in `/srv/uploads`, including `AI Trash`) and then deletes older ones, so the newest 3 stay on the VPS. If a run fails, an alert goes to the cert monitor's ntfy topic.
 
 To make one right away, for example after an important change, run `vps-backup` on the VPS. It prints the command to download that file.
 
@@ -30,7 +31,7 @@ To make one right away, for example after an important change, run `vps-backup` 
 scp "root@187.77.170.101:$(ssh root@187.77.170.101 'ls -t /root/backups/vps-backup-*.tgz | head -1')" .
 ```
 
-**All 7:**
+**All 3:**
 
 ```
 scp "root@187.77.170.101:/root/backups/vps-backup-*.tgz" .
@@ -61,7 +62,7 @@ Commands run as root on the new VPS unless they say otherwise. Fresh Ubuntu 24.0
 
 ### 1. DNS (only if the IP address changed)
 
-At the domain registrar, point these A records at the new IP: `@`, `www`, `n8n`, `webui`, `files`. Wait until `dig +short files.prasanthebenezer.com` shows the new IP.
+At the domain registrar, point these A records at the new IP: `@`, `www`, `n8n`, `webui`, `files`, `tts`, `trade`, `agent`, `notiq`. Wait until `dig +short files.prasanthebenezer.com` shows the new IP.
 
 If the IP changed, every `187.77.170.101` in these instructions becomes the new IP.
 
@@ -159,6 +160,10 @@ docker exec ollama ollama pull nomic-embed-text
 
 # 4. File uploader (the ClamAV scanner needs a few minutes to load signatures)
 cd /root/vps-uploader && docker compose up -d --build
+
+# 5. MCP server for AI apps (after the uploader: it uses its scanner network and password)
+install -d -m 700 -o 10001 /var/lib/vps-uploader-mcp
+cd /root/vps-uploader/mcp-server && docker compose up -d --build
 ```
 
 Open WebUI starts empty. Create its admin account again at https://webui.prasanthebenezer.com.
@@ -186,7 +191,8 @@ The restored `.env` already lists `docker-compose.connectors.yml` in `COMPOSE_FI
 | https://webui.prasanthebenezer.com | answers a prompt |
 | https://agent.prasanthebenezer.com | log in; old chats are there; Claude Code mode shows "Connected" |
 | https://files.prasanthebenezer.com | same password as before; files and share links are there |
-| `systemctl start cert-expiry-check.service && journalctl -u cert-expiry-check -n 20` | all five hosts OK |
+| `curl -s -o /dev/null -w '%{http_code}' https://files.prasanthebenezer.com/mcp` | `401` (it asks for a sign-in); then connect Claude and other AI apps again |
+| `systemctl start cert-expiry-check.service && journalctl -u cert-expiry-check -n 20` | every host in its `HOSTS` list OK |
 | `certbot renew --dry-run` | all renewals succeed |
 
 Then clean up: `rm -rf /root/restore /root/vps-backup-*.tgz`, and run `vps-backup` once on the new VPS.
@@ -203,7 +209,7 @@ Everything can be rebuilt, but secrets have to be entered again and data is lost
 
 ```
 certbot certonly --standalone --cert-name prasanthebenezer.com-0001 -d prasanthebenezer.com -d www.prasanthebenezer.com
-for d in n8n webui files tts trade agent; do certbot certonly --standalone -d $d.prasanthebenezer.com; done
+for d in n8n webui files tts trade agent notiq; do certbot certonly --standalone -d $d.prasanthebenezer.com; done
 ```
 
 After step 7's edge proxy is up, run this for each certificate (`prasanthebenezer.com-0001`, then each `<sub>.prasanthebenezer.com`):
@@ -236,4 +242,4 @@ install -d -m 700 -o 10001 /var/lib/vps-uploader
 uploader-set-password            # after step 7 has built the uploader image
 ```
 
-**n8n and Ollama.** `/root/n8n` and `/root/ollama` aren't in git. Reinstall n8n with the installer from https://get.n8n.io into `/root/n8n`. Then add the localhost-only port, `N8N_HOST`/`WEBHOOK_URL` and the `portfolio` network to its `compose.yml`, as `ops/n8n-upgrade.sh --check` expects. Recreate `/root/ollama/docker-compose.yml` from the description in `CLAUDE.md`.
+**n8n and Ollama.** `/root/n8n` and `/root/ollama` aren't in git. Reinstall n8n with the installer from https://get.n8n.io into `/root/n8n`. Then add the localhost-only port, `N8N_HOST`/`WEBHOOK_URL` and the `edge` network (key `portfolio`) to its `compose.yml`, as `ops/n8n-upgrade.sh --check` expects. Recreate `/root/ollama/docker-compose.yml` from the description in `CLAUDE.md`.

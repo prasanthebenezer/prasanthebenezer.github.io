@@ -1,5 +1,10 @@
 # VPS Deployment Guide — prasanthebenezer.com
 
+> **Historical: don't follow this on the current VPS.** It describes the first setup, where the portfolio
+> container itself held ports 80/443 and the certificates. Since November 2026 a separate edge proxy
+> (`/root/edge-proxy`) does that for every site, and these steps would clash with it. To rebuild the server
+> use [REINSTALL.md](REINSTALL.md); for how it fits together see "Edge proxy" in [CLAUDE.md](CLAUDE.md).
+
 Complete step-by-step guide to deploy this portfolio website on a fresh VPS server
 with Docker, Nginx, and free SSL certificates from Let's Encrypt.
 
